@@ -189,11 +189,11 @@ RIGHT_EYE = [
 # EAR below this value indicates possible eye closure
 EAR_THRESHOLD = 0.21
 
-# Trigger the alarm after 5 seconds
-DROWSY_TIME_LIMIT = 5.0
+# Trigger the alarm after 3 seconds
+DROWSY_TIME_LIMIT = 3.0
 
-# Attempt to send an emergency SMS after 10 seconds
-EMERGENCY_TIME_LIMIT = 10.0
+# Attempt to send an emergency SMS after 6 seconds
+EMERGENCY_TIME_LIMIT = 6.0
 
 # Track when the eyes first close
 closed_start_time = None
