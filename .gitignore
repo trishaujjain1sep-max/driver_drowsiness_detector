@@ -1,8 +1,7 @@
 .env
 .env.*
 !.env.example
-venv/
 .venv/
+venv/
 __pycache__/
 *.pyc
-.DS_Store
