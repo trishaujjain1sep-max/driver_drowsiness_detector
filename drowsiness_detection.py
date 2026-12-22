@@ -3,24 +3,20 @@ import mediapipe as mp
 import time
 import math
 import os
-
+import threading
 from dotenv import load_dotenv
 from twilio.rest import Client
-
+from flask import Flask, Response, jsonify
+from flask_cors import CORS
 
 # ============================================================
 # LOAD ENVIRONMENT VARIABLES
 # ============================================================
-
-load_dotenv(
-    dotenv_path=os.path.join(os.path.dirname(__file__), ".env")
-)
+load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
 AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
-
 WHATSAPP_FROM = os.getenv("TWILIO_WHATSAPP_FROM")
 WHATSAPP_TO = os.getenv("TWILIO_WHATSAPP_TO")
-
 CONTENT_SID = os.getenv("TWILIO_WHATSAPP_CONTENT_SID")
 
 print("Account SID:", bool(ACCOUNT_SID))
@@ -29,91 +25,57 @@ print("WhatsApp From:", bool(WHATSAPP_FROM))
 print("WhatsApp To:", bool(WHATSAPP_TO))
 print("Content SID:", bool(CONTENT_SID))
 
-ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
-AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
-
-WHATSAPP_FROM = os.getenv("TWILIO_WHATSAPP_FROM")
-WHATSAPP_TO = os.getenv("TWILIO_WHATSAPP_TO")
-
-CONTENT_SID = os.getenv("TWILIO_WHATSAPP_CONTENT_SID")
-
-
 # ============================================================
-# ALARM FUNCTION
+# ALARM FUNCTION (NON-BLOCKING)
 # ============================================================
-
 try:
     import winsound
-
-    def play_alarm():
-        """Play an alarm beep on Windows."""
+    def _beep():
         winsound.Beep(2500, 500)
-
 except ImportError:
-
-    def play_alarm():
-        """Fallback terminal bell for other platforms."""
+    def _beep():
         print("\a", end="", flush=True)
 
+alarm_active = False
+def play_alarm_async():
+    global alarm_active
+    if alarm_active:
+        return
+    alarm_active = True
+    def run():
+        global alarm_active
+        _beep()
+        alarm_active = False
+    threading.Thread(target=run, daemon=True).start()
 
 # ============================================================
-# EMERGENCY WHATSAPP FUNCTION
+# EMERGENCY WHATSAPP FUNCTION (NON-BLOCKING)
 # ============================================================
-
-
-def send_whatsapp_alert(
-    account_sid,
-    auth_token,
-    whatsapp_from,
-    whatsapp_to,
-    content_sid
-):
-    print("Checking WhatsApp configuration:")
-
-    print("Account SID:", bool(account_sid))
-    print("Auth Token:", bool(auth_token))
-    print("WhatsApp From:", bool(whatsapp_from))
-    print("WhatsApp To:", bool(whatsapp_to))
-    print("Content SID:", bool(content_sid))
-
-    if not all([
-        account_sid,
-        auth_token,
-        whatsapp_from,
-        whatsapp_to,
-        content_sid
-    ]):
+def send_whatsapp_async():
+    if not all([ACCOUNT_SID, AUTH_TOKEN, WHATSAPP_FROM, WHATSAPP_TO, CONTENT_SID]):
         print("ERROR: WhatsApp configuration is incomplete.")
-        return False
+        return
 
-    try:
-        client = Client(account_sid, auth_token)
+    def run():
+        try:
+            client = Client(ACCOUNT_SID, auth_token=AUTH_TOKEN)
+            message = client.messages.create(
+                from_=WHATSAPP_FROM,
+                to=WHATSAPP_TO,
+                content_sid=CONTENT_SID
+            )
+            print("WhatsApp alert submitted successfully!")
+            print("Message SID:", message.sid)
+        except Exception as error:
+            print("ERROR: WhatsApp alert failed.")
+            print("Details:", error)
 
-        message = client.messages.create(
-            from_=whatsapp_from,
-            to=whatsapp_to,
-            content_sid=content_sid
-        )
-
-        print("WhatsApp alert submitted successfully!")
-        print("Message SID:", message.sid)
-
-        return True
-
-    except Exception as error:
-        print("ERROR: WhatsApp alert failed.")
-        print("Details:", error)
-
-        return False
-
-
+    threading.Thread(target=run, daemon=True).start()
 
 # ============================================================
 # MEDIAPIPE FACE MESH INITIALIZATION
 # ============================================================
-
 mp_face_mesh = mp.solutions.face_mesh
-
 face_mesh = mp_face_mesh.FaceMesh(
     max_num_faces=1,
     refine_landmarks=True,
@@ -121,327 +83,142 @@ face_mesh = mp_face_mesh.FaceMesh(
     min_tracking_confidence=0.5
 )
 
-
 # ============================================================
-# EUCLIDEAN DISTANCE FUNCTION
+# EYE ASPECT RATIO & SETTINGS
 # ============================================================
+LEFT_EYE = [362, 385, 387, 263, 373, 380]
+RIGHT_EYE = [33, 160, 158, 133, 153, 144]
 
-def euclidean_dist(point1, point2):
-
-    return math.hypot(
-        point1.x - point2.x,
-        point1.y - point2.y
-    )
-
-
-# ============================================================
-# EYE ASPECT RATIO FUNCTION
-# ============================================================
-
-def get_ear(landmarks, eye_indices):
-
-    # Vertical distances
-    v1 = euclidean_dist(
-        landmarks[eye_indices[1]],
-        landmarks[eye_indices[5]]
-    )
-
-    v2 = euclidean_dist(
-        landmarks[eye_indices[2]],
-        landmarks[eye_indices[4]]
-    )
-
-    # Horizontal distance
-    h = euclidean_dist(
-        landmarks[eye_indices[0]],
-        landmarks[eye_indices[3]]
-    )
-
-    # Avoid division by zero
-    if h == 0:
-        return 0.0
-
-    # Calculate Eye Aspect Ratio
-    ear = (v1 + v2) / (2.0 * h)
-
-    return ear
-
-
-# ============================================================
-# EYE LANDMARK INDICES
-# ============================================================
-
-LEFT_EYE = [
-    362, 385, 387,
-    263, 373, 380
-]
-
-RIGHT_EYE = [
-    33, 160, 158,
-    133, 153, 144
-]
-
-
-# ============================================================
-# DROWSINESS SETTINGS
-# ============================================================
-
-# EAR below this value indicates possible eye closure
 EAR_THRESHOLD = 0.21
-
-# Trigger the alarm after 3 seconds
 DROWSY_TIME_LIMIT = 3.0
-
-# Attempt to send an emergency SMS after 6 seconds
 EMERGENCY_TIME_LIMIT = 6.0
 
-# Track when the eyes first close
+def euclidean_dist(point1, point2):
+    return math.hypot(point1.x - point2.x, point1.y - point2.y)
+
+def get_ear(landmarks, eye_indices):
+    v1 = euclidean_dist(landmarks[eye_indices[1]], landmarks[eye_indices[5]])
+    v2 = euclidean_dist(landmarks[eye_indices[2]], landmarks[eye_indices[4]])
+    h = euclidean_dist(landmarks[eye_indices[0]], landmarks[eye_indices[3]])
+    return 0.0 if h == 0 else (v1 + v2) / (2.0 * h)
+
+# ============================================================
+# SHARED STATE FOR THE WEB DASHBOARD
+# ============================================================
+state = {
+    "status": "NO_FACE",
+    "ear": 0.0,
+    "closed_time": 0.0,
+    "alerts": 0,
+    "whatsapp_sent": False,
+    "logs": []
+}
+
 closed_start_time = None
-
-# Prevent duplicate alerts during one incident
 emergency_alert_sent = False
+drowsy_counted = False
 
-
-# ============================================================
-# START WEBCAM
-# ============================================================
-
-cap = cv2.VideoCapture(0)
-
-if not cap.isOpened():
-
-    print("ERROR: Could not open webcam.")
-
-else:
-
-    print("Driver Safety Monitor started.")
-    print("Press Q to quit.")
+def generate_frames():
+    global closed_start_time, emergency_alert_sent, drowsy_counted
+    cap = cv2.VideoCapture(1)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    if not cap.isOpened():
+        print("ERROR: Could not open webcam.")
+        return
 
     try:
-
-        # ====================================================
-        # MAIN LOOP
-        # ====================================================
-
         while cap.isOpened():
-
             ret, frame = cap.read()
-
             if not ret:
-                print("ERROR: Could not read webcam frame.")
                 break
 
-            # Mirror the webcam image
             frame = cv2.flip(frame, 1)
-
-            # Convert BGR to RGB
-            rgb_frame = cv2.cvtColor(
-                frame,
-                cv2.COLOR_BGR2RGB
-            )
-
-            # Process the frame using MediaPipe
+            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             results = face_mesh.process(rgb_frame)
 
-            # Default display status
-            face_detected = False
-
-            # =================================================
-            # FACE DETECTION
-            # =================================================
-
             if results.multi_face_landmarks:
+                landmarks = results.multi_face_landmarks[0].landmark
+                left_ear = get_ear(landmarks, LEFT_EYE)
+                right_ear = get_ear(landmarks, RIGHT_EYE)
+                avg_ear = (left_ear + right_ear) / 2.0
+                state["ear"] = round(avg_ear, 2)
 
-                face_detected = True
+                cv2.putText(frame, f"EAR: {avg_ear:.2f}", (30, 35),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
 
-                for face_landmarks in results.multi_face_landmarks:
+                if avg_ear < EAR_THRESHOLD:
+                    if closed_start_time is None:
+                        closed_start_time = time.time()
+                    elapsed_time = time.time() - closed_start_time
+                    state["closed_time"] = round(elapsed_time, 1)
 
-                    landmarks = face_landmarks.landmark
+                    cv2.putText(frame, f"Eyes Closed: {elapsed_time:.1f}s", (30, 75),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 165, 255), 2)
 
-                    # -----------------------------------------
-                    # CALCULATE EAR FOR BOTH EYES
-                    # -----------------------------------------
-
-                    left_ear = get_ear(
-                        landmarks,
-                        LEFT_EYE
-                    )
-
-                    right_ear = get_ear(
-                        landmarks,
-                        RIGHT_EYE
-                    )
-
-                    avg_ear = (
-                        left_ear + right_ear
-                    ) / 2.0
-
-                    # -----------------------------------------
-                    # DISPLAY EAR VALUE
-                    # -----------------------------------------
-
-                    cv2.putText(
-                        frame,
-                        f"EAR: {avg_ear:.2f}",
-                        (30, 35),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7,
-                        (0, 255, 0),
-                        2
-                    )
-
-                    # -----------------------------------------
-                    # EYE CLOSURE DETECTION
-                    # -----------------------------------------
-
-                    if avg_ear < EAR_THRESHOLD:
-
-                        # Start the timer when eyes close
-                        if closed_start_time is None:
-
-                            closed_start_time = time.time()
-
-                        # Calculate duration of eye closure
-                        elapsed_time = (
-                            time.time() - closed_start_time
-                        )
-
-                        # Display eye closure duration
-                        cv2.putText(
-                            frame,
-                            f"Eyes Closed: {elapsed_time:.1f}s",
-                            (30, 75),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            0.8,
-                            (0, 165, 255),
-                            2
-                        )
-
-                        # -------------------------------------
-                        # DROWSINESS ALARM
-                        # -------------------------------------
-
-                        if elapsed_time >= DROWSY_TIME_LIMIT:
-
-                            cv2.putText(
-                                frame,
-                                "WARNING: WAKE UP!",
-                                (30, 120),
-                                cv2.FONT_HERSHEY_SIMPLEX,
-                                0.9,
-                                (0, 0, 255),
-                                3
+                    if elapsed_time >= DROWSY_TIME_LIMIT:
+                        state["status"] = "DROWSY"
+                        cv2.putText(frame, "WARNING: WAKE UP!", (30, 120),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 3)
+                        if not drowsy_counted:
+                            drowsy_counted = True
+                            state["alerts"] += 1
+                            state["logs"].insert(
+                                0, f"{time.strftime('%H:%M:%S')} — Drowsiness detected (EAR {avg_ear:.2f})"
                             )
-
-                            # Play the alarm
-                            play_alarm()
-
-                        # -------------------------------------
-                        # EMERGENCY SMS ALERT
-                        # -------------------------------------
-
-                        if (
-                            elapsed_time >= EMERGENCY_TIME_LIMIT
-                            and not emergency_alert_sent
-                        ):
-
-                            cv2.putText(
-                                frame,
-                                "EMERGENCY ALERT TRIGGERED!",
-                                (30, 165),
-                                cv2.FONT_HERSHEY_SIMPLEX,
-                                0.7,
-                                (0, 0, 255),
-                                2
-                            )
-
-                            # Set the flag before sending so
-                            # the program doesn't retry each frame
-                            emergency_alert_sent = True
-
-                            print(
-                                "Prolonged eye closure detected. "
-                                "Attempting emergency notification..."
-                            )
-
-                            print("Checking values before function call:")
-                            print("ACCOUNT_SID:", bool(ACCOUNT_SID))
-                            print("AUTH_TOKEN:", bool(AUTH_TOKEN))
-                            print("WHATSAPP_FROM:", bool(WHATSAPP_FROM))
-                            print("WHATSAPP_TO:", bool(WHATSAPP_TO))
-                            print("CONTENT_SID:", bool(CONTENT_SID))
-
-                            send_whatsapp_alert(
-                                ACCOUNT_SID,
-                                AUTH_TOKEN,
-                                WHATSAPP_FROM,
-                                WHATSAPP_TO,
-                                CONTENT_SID
-                            )
-
+                        play_alarm_async()
                     else:
+                        state["status"] = "CAUTION"
 
-                        # -------------------------------------
-                        # EYES OPENED: RESET INCIDENT
-                        # -------------------------------------
-
-                        closed_start_time = None
-                        emergency_alert_sent = False
-
-                        cv2.putText(
-                            frame,
-                            "Status: ACTIVE",
-                            (30, 75),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            0.8,
-                            (0, 255, 0),
-                            2
+                    if elapsed_time >= EMERGENCY_TIME_LIMIT and not emergency_alert_sent:
+                        emergency_alert_sent = True
+                        state["whatsapp_sent"] = True
+                        state["logs"].insert(
+                            0, f"{time.strftime('%H:%M:%S')} — WhatsApp emergency alert sent"
                         )
-
-            # =================================================
-            # NO FACE DETECTED
-            # =================================================
-
+                        cv2.putText(frame, "EMERGENCY ALERT TRIGGERED!", (30, 165),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                        send_whatsapp_async()
+                else:
+                    closed_start_time = None
+                    emergency_alert_sent = False
+                    drowsy_counted = False
+                    state["closed_time"] = 0.0
+                    state["whatsapp_sent"] = False
+                    state["status"] = "ACTIVE"
+                    cv2.putText(frame, "Status: ACTIVE", (30, 75),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
             else:
-
-                cv2.putText(
-                    frame,
-                    "WARNING: FACE NOT DETECTED",
-                    (30, 35),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (0, 0, 255),
-                    2
-                )
-
-                # Reset the closure timer when the face
-                # disappears to avoid treating missing data
-                # as confirmed eye closure.
                 closed_start_time = None
-
                 emergency_alert_sent = False
+                drowsy_counted = False
+                state["closed_time"] = 0.0
+                state["ear"] = 0.0
+                state["whatsapp_sent"] = False
+                state["status"] = "NO_FACE"
+                cv2.putText(frame, "WARNING: FACE NOT DETECTED", (30, 35),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
 
-            # =================================================
-            # DISPLAY VIDEO
-            # =================================================
-
-            cv2.imshow(
-                "Driver Safety Monitor",
-                frame
-            )
-
-            # Press Q to exit
-            if cv2.waitKey(1) & 0xFF == ord("q"):
-                break
-
+            _, buffer = cv2.imencode(".jpg", frame)
+            yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + buffer.tobytes() + b"\r\n")
     finally:
-
-        # ====================================================
-        # CLEANUP
-        # ====================================================
-
         cap.release()
-        cv2.destroyAllWindows()
-        face_mesh.close()
 
-        print("Driver Safety Monitor stopped.")
+# ============================================================
+# FLASK SERVER
+# ============================================================
+app = Flask(__name__)
+CORS(app)
+
+@app.route("/video_feed")
+def video_feed():
+    return Response(generate_frames(), mimetype="multipart/x-mixed-replace; boundary=frame")
+
+@app.route("/status")
+def status():
+    return jsonify(state)
+
+if __name__ == "__main__":
+    print("Backend running at http://127.0.0.1:5000")
+    print("Now open index.html in your browser.")
+    app.run(host="127.0.0.1", port=5000, debug=False)

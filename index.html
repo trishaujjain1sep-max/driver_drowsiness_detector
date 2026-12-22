@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>DriveGuard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo-mark"></span>
+        <span>DRIVEGUARD</span>
+      </div>
+      <div id="badge" class="status NO_FACE">CONNECTING</div>
+    </header>
+
+    <!-- Main Split View -->
+    <main class="main">
+      <!-- Left: Camera HUD -->
+      <section class="viewport">
+        <img src="http://127.0.0.1:5000/video_feed" alt="Live Camera Feed" />
+        <span class="corner tl"></span>
+        <span class="corner tr"></span>
+        <span class="corner bl"></span>
+        <span class="corner br"></span>
+      </section>
+
+      <!-- Right: Minimalist Telemetry Rail -->
+      <aside class="rail">
+        <div class="metric">
+          <div class="metric-label">EYE ASPECT RATIO</div>
+          <div id="ear" class="metric-value">0.00</div>
+          <div class="bar-track">
+            <div id="earBar" class="bar-fill"></div>
+            <div class="bar-mark" title="Threshold 0.21"></div>
+          </div>
+          <div class="metric-sub">Threshold: 0.21</div>
+        </div>
+
+        <div class="metric">
+          <div class="metric-label">EYES CLOSED</div>
+          <div id="closed" class="metric-value">0.0s</div>
+          <div class="metric-sub">Alarm at 3.0s · WhatsApp at 6.0s</div>
+        </div>
+
+        <div class="metric">
+          <div class="metric-label">ALERTS</div>
+          <div id="alerts" class="metric-value">0</div>
+        </div>
+
+        <div class="events">
+          <div class="metric-label">EVENTS</div>
+          <div id="logList" class="event-list muted">No alerts yet.</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
