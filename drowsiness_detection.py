@@ -75,8 +75,11 @@ def send_whatsapp_async():
 # ============================================================
 # MEDIAPIPE FACE MESH INITIALIZATION
 # ============================================================
+mp_drawing = mp.solutions.drawing_utils
+mp_drawing_styles = mp.solutions.drawing_styles
 mp_face_mesh = mp.solutions.face_mesh
 face_mesh = mp_face_mesh.FaceMesh(
+    
     max_num_faces=1,
     refine_landmarks=True,
     min_detection_confidence=0.5,
@@ -143,6 +146,16 @@ def generate_frames():
                 right_ear = get_ear(landmarks, RIGHT_EYE)
                 avg_ear = (left_ear + right_ear) / 2.0
                 state["ear"] = round(avg_ear, 2)
+                face_landmarks = results.multi_face_landmarks[0]
+
+                # Draw full face mesh mask
+                mp_drawing.draw_landmarks(
+                    image=frame,
+                    landmark_list=face_landmarks,
+                    connections=mp_face_mesh.FACEMESH_TESSELATION,
+                    landmark_drawing_spec=None,
+                    connection_drawing_spec=mp_drawing_styles.get_default_face_mesh_tesselation_style()
+                )
 
                 cv2.putText(frame, f"EAR: {avg_ear:.2f}", (30, 35),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
